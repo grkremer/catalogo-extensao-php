@@ -1,0 +1,221 @@
+:root {
+    --blue: #4682b4;
+    --blue-dark: #3a6d96;
+    --bg: #f3f6f9;
+    --text: #1a1a1a;
+    --border: #9bb4c9;
+}
+* {
+    box-sizing: border-box;
+}
+body {
+    margin: 0;
+    font-family: Verdana, Arial, Helvetica, sans-serif;
+    color: var(--text);
+    background:
+        linear-gradient(180deg, #e8eef4 0%, var(--bg) 180px),
+        var(--bg);
+    min-height: 100vh;
+}
+.site-header {
+    display: grid;
+    grid-template-columns: 180px 1fr;
+    min-height: 100px;
+    border-bottom: 3px solid var(--blue);
+}
+.brand-block {
+    background: #fff;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    padding: 0.75rem;
+}
+.brand-sigla {
+    color: var(--blue);
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 2rem;
+    font-weight: 700;
+    line-height: 1;
+}
+.brand-university {
+    color: var(--blue);
+    font-size: 0.7rem;
+    line-height: 1.25;
+    margin-top: 0.35rem;
+}
+.brand-prorext {
+    background: var(--blue);
+    color: #fff;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    padding: 1rem;
+    gap: 0.35rem;
+}
+.catalog-title {
+    font-size: 1rem;
+}
+.content {
+    width: min(96vw, 100%);
+    max-width: none;
+    margin: 1.5rem auto 3rem;
+    padding: 0 1.5rem;
+}
+.panel {
+    background: #fff;
+    border: 1px solid var(--border);
+    padding: 1.25rem 1.5rem 1.5rem;
+}
+.panel,
+.panel h1,
+.panel h2,
+.meta,
+.field-hint,
+.alert,
+.field label,
+.field .field-label {
+    text-align: justify;
+}
+.panel h1,
+.panel h2 {
+    margin: 0 0 1rem;
+    font-size: 1rem;
+    font-weight: 700;
+}
+.catalog-form {
+    display: grid;
+    gap: 0.9rem;
+}
+.field {
+    display: grid;
+    grid-template-columns: 200px 1fr;
+    gap: 0.75rem;
+    align-items: center;
+}
+.field label,
+.field .field-label {
+    font-size: 0.85rem;
+}
+.field input[type="text"],
+.field input[type="date"],
+.field select {
+    width: 100%;
+    max-width: none;
+    padding: 0.35rem 0.45rem;
+    border: 1px solid #7a93a8;
+    font: inherit;
+    font-size: 0.85rem;
+    background: #fff;
+}
+.sort-link {
+    color: #fff;
+    text-decoration: underline;
+    font-weight: 700;
+    cursor: pointer;
+}
+.sort-link:hover {
+    color: #e8f1f8;
+}
+.form-actions {
+    display: flex;
+    gap: 0.75rem;
+    margin-top: 0.5rem;
+}
+.btn-primary,
+.btn-secondary {
+    font: inherit;
+    font-size: 0.85rem;
+    padding: 0.4rem 1rem;
+    cursor: pointer;
+    text-decoration: none;
+    display: inline-block;
+    border: 1px solid var(--blue-dark);
+}
+.btn-primary {
+    background: var(--blue);
+    color: #fff;
+}
+.btn-primary:hover {
+    background: var(--blue-dark);
+}
+.btn-secondary {
+    background: #fff;
+    color: var(--blue-dark);
+}
+.btn-secondary:hover {
+    background: #eef4f9;
+}
+.alert {
+    background: #fff3cd;
+    border: 1px solid #e0c36a;
+    padding: 0.75rem 1rem;
+    margin-bottom: 1rem;
+    font-size: 0.9rem;
+}
+.results {
+    margin-top: 1.25rem;
+}
+.meta {
+    font-size: 0.85rem;
+    color: #444;
+    margin: 0 0 1rem;
+}
+.table-wrap {
+    overflow-x: auto;
+}
+.catalog-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.68rem;
+}
+.catalog-table th,
+.catalog-table td {
+    border: 1px solid #b7c7d6;
+    padding: 0.35rem 0.4rem;
+    vertical-align: top;
+}
+.catalog-table th {
+    background: var(--blue);
+    color: #fff;
+    text-align: center;
+    white-space: nowrap;
+}
+.catalog-table td {
+    text-align: justify;
+    hyphens: none;
+    overflow-wrap: normal;
+    word-break: normal;
+}
+.catalog-table td.code-cell,
+.catalog-table td.period-cell {
+    text-align: center;
+    white-space: nowrap;
+}
+.catalog-table a.code-link {
+    color: var(--blue-dark);
+    font-weight: 600;
+    text-decoration: underline;
+}
+.catalog-table a.code-link:hover {
+    color: var(--blue);
+}
+.catalog-table td.area-cell {
+    text-align: left;
+    white-space: nowrap;
+}
+.catalog-table tr:nth-child(even) td {
+    background: #f4f8fb;
+}
+@media (max-width: 720px) {
+    .site-header {
+        grid-template-columns: 1fr;
+    }
+    .field {
+        grid-template-columns: 1fr;
+        gap: 0.35rem;
+    }
+}
