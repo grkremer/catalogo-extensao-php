@@ -32,8 +32,10 @@ $q = [
 $error = null;
 $items = [];
 $areas = $modalities = $coordinators = [];
+$catalog = null;
 try {
-    $current = current_activities(load_catalog());
+    $catalog = load_catalog();
+    $current = current_activities($catalog, read_details());
     $areas = distinct_ordered(array_column($current, 'area'));
     $modalities = distinct_ordered(array_column($current, 'modality'));
     $coordinators = distinct_ordered(array_column($current, 'coordinator'));
@@ -92,6 +94,27 @@ $headers = [
     <style>
         .site-footer { max-width: 1180px; margin: 0 auto; padding: 8px 20px 32px; color: #5b6b7a; font-size: 13px; }
         .site-footer a { color: inherit; }
+        /* Tela de carregamento: aparece ao consultar, ordenar ou limpar */
+        .loading {
+            position: fixed; inset: 0; z-index: 1000;
+            display: flex; align-items: center; justify-content: center;
+            background: rgba(240, 244, 248, .82);
+            opacity: 0; visibility: hidden; transition: opacity .15s ease .15s, visibility 0s linear .3s;
+        }
+        .loading.on { opacity: 1; visibility: visible; transition: opacity .15s ease .15s; }
+        .loading-box {
+            display: flex; align-items: center; gap: 14px;
+            padding: 18px 26px; border-radius: 6px;
+            background: #fff; border: 1px solid #c8d3de; box-shadow: 0 6px 24px rgba(30, 60, 90, .18);
+            color: #23415e; font-size: 15px;
+        }
+        .loading-spin {
+            width: 26px; height: 26px; border-radius: 50%;
+            border: 3px solid #c8d3de; border-top-color: #4a82b4;
+            animation: girar .8s linear infinite;
+        }
+        @keyframes girar { to { transform: rotate(360deg); } }
+        @media (prefers-reduced-motion: reduce) { .loading-spin { animation-duration: 2.4s; } }
     </style>
 </head>
 <body>
@@ -174,7 +197,34 @@ $headers = [
     <footer class="site-footer">
         Desenvolvido por Erick Larratéa Knoblich
         (<a href="https://github.com/elknoblich/UFRGS-ExtensionActivitiesSearcher" rel="noopener">código-fonte</a>),
-        com dados abertos da UFRGS. Versão em PHP para a página do INF: Gustavo Kremer.
+        com dados abertos da UFRGS e períodos conferidos no catálogo da PROREXT.
+        Versão em PHP para a página do INF: Gustavo Kremer.
     </footer>
+    <div class="loading" id="loading" role="status" aria-live="polite" aria-hidden="true">
+        <div class="loading-box"><div class="loading-spin" aria-hidden="true"></div><span>Carregando ações…</span></div>
+    </div>
+    <script>
+        (function () {
+            var el = document.getElementById('loading');
+            function mostrar() { el.classList.add('on'); el.setAttribute('aria-hidden', 'false'); }
+            document.getElementById('searchForm').addEventListener('submit', mostrar);
+            document.addEventListener('click', function (e) {
+                var a = e.target.closest && e.target.closest('a.sort-link, a.btn-secondary');
+                if (a && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.button === 0) mostrar();
+            });
+            // ao voltar pelo histórico, a página pode vir do cache com a tela ligada
+            window.addEventListener('pageshow', function () { el.classList.remove('on'); el.setAttribute('aria-hidden', 'true'); });
+        })();
+    </script>
 </body>
 </html>
+<?php
+// Depois de entregar a página: confere na PROREXT um lote das ações que a API
+// dá como encerradas (veja verify_details em catalogo.php).
+if ($catalog !== null && pending_details($catalog, read_details()) !== []) {
+    ignore_user_abort(true);
+    if (function_exists('fastcgi_finish_request')) {
+        fastcgi_finish_request();
+        verify_details($catalog);
+    }
+}
