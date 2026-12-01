@@ -32,10 +32,8 @@ $q = [
 $error = null;
 $items = [];
 $areas = $modalities = $coordinators = [];
-$catalog = null;
 try {
-    $catalog = load_catalog();
-    $current = current_activities($catalog, read_details());
+    $current = current_activities(load_catalog());
     $areas = distinct_ordered(array_column($current, 'area'));
     $modalities = distinct_ordered(array_column($current, 'modality'));
     $coordinators = distinct_ordered(array_column($current, 'coordinator'));
@@ -197,8 +195,7 @@ $headers = [
     <footer class="site-footer">
         Desenvolvido por Erick Larratéa Knoblich
         (<a href="https://github.com/elknoblich/UFRGS-ExtensionActivitiesSearcher" rel="noopener">código-fonte</a>),
-        com dados abertos da UFRGS e períodos conferidos no catálogo da PROREXT.
-        Versão em PHP para a página do INF: Gustavo Kremer.
+        com dados abertos da UFRGS. Versão em PHP para a página do INF: Gustavo Kremer.
     </footer>
     <div class="loading" id="loading" role="status" aria-live="polite" aria-hidden="true">
         <div class="loading-box"><div class="loading-spin" aria-hidden="true"></div><span>Carregando ações…</span></div>
@@ -218,13 +215,3 @@ $headers = [
     </script>
 </body>
 </html>
-<?php
-// Depois de entregar a página: confere na PROREXT um lote das ações que a API
-// dá como encerradas (veja verify_details em catalogo.php).
-if ($catalog !== null && pending_details($catalog, read_details()) !== []) {
-    ignore_user_abort(true);
-    if (function_exists('fastcgi_finish_request')) {
-        fastcgi_finish_request();
-        verify_details($catalog);
-    }
-}

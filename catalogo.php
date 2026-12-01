@@ -10,35 +10,17 @@ declare(strict_types=1);
  *
  * Em vez de manter o catálogo na memória de um processo, guarda-o em
  * cache/catalogo.json e o renova a cada 7 dias (o primeiro acesso depois disso
- * espera a API, alguns segundos). Se a API falhar, continua usando o cache
- * antigo.
- *
- * Diferença em relação ao original: a API de dados abertos tem datas de
- * término desatualizadas (ações prorrogadas continuam com a data antiga). Por
- * isso as ações que a API dá como encerradas nos últimos JANELA_DIAS dias são
- * conferidas na página de detalhe do catálogo da PROREXT, que tem o período
- * atual. A conferência roda depois que a página já foi entregue ao visitante
- * (fastcgi_finish_request), em lotes, e o resultado fica em
- * cache/detalhes.json, reconferido a cada 7 dias.
+ * espera a API, ~15 s). Se a API falhar, continua usando o cache antigo.
  */
 
 const API_HOST = 'api.ufrgs.br';
 const API_PATH = '/v2/dados-abertos/extensao/acoes';
 const PAGE_SIZE = 8000;
-const USER_AGENT = 'UfrgsExtensionActivitiesSearcher/1.0 (php; INF/UFRGS)';
+const USER_AGENT = 'UfrgsExtensionActivitiesSearcher/1.0 (php)';
 const REFRESH_SECONDS = 7 * 24 * 3600;
-const CACHE_VERSION = 2;
 const CACHE_DIR = __DIR__ . '/cache';
 const CACHE_FILE = CACHE_DIR . '/catalogo.json';
 const LOCK_FILE = CACHE_DIR . '/catalogo.lock';
-
-const PROREXT_HOST = 'www1.ufrgs.br';
-const PROREXT_DETAIL_PATH = '/extensao/catalogo/vis_acao.php?CodAcaoExtensao=';
-const JANELA_DIAS = 365;            // quanto tempo depois do fim (pela API) ainda conferir
-const DETAILS_FILE = CACHE_DIR . '/detalhes.json';
-const DETAILS_LOCK = CACHE_DIR . '/detalhes.lock';
-const DETAILS_BUDGET_SECONDS = 90;  // por lote, depois de entregar a página
-const DETAILS_PAUSE_US = 100000;    // 0,1 s entre consultas, para não sobrecarregar a PROREXT
 
 const SMALL_WORDS = [
     'e', 'ou', 'de', 'da', 'do', 'das', 'dos',
@@ -56,34 +38,29 @@ const SORT_KEYS = ['Code', 'Title', 'ThematicArea', 'Modality', 'Coordinator', '
 /**
  * GET em HTTPS por socket: o servidor do INF não tem cURL e não permite
  * file_get_contents de URLs, mas abre conexões TLS. HTTP/1.0 evita resposta
- * em chunks. Devolve o corpo; lança exceção se o status não for 200.
+ * em chunks.
  */
-function https_get(string $host, string $pathAndQuery, string $accept, int $timeout = 90): string
+function api_get(string $pathAndQuery): array
 {
     $ctx = stream_context_create(['ssl' => ['verify_peer' => true, 'verify_peer_name' => true]]);
-    $sock = @stream_socket_client("tls://$host:443", $errno, $errstr, 30, STREAM_CLIENT_CONNECT, $ctx);
+    $sock = @stream_socket_client('tls://' . API_HOST . ':443', $errno, $errstr, 30, STREAM_CLIENT_CONNECT, $ctx);
     if ($sock === false) {
-        throw new RuntimeException("não foi possível conectar a $host ($errstr)");
+        throw new RuntimeException("não foi possível conectar a " . API_HOST . " ($errstr)");
     }
-    stream_set_timeout($sock, $timeout);
-    fwrite($sock, "GET $pathAndQuery HTTP/1.0\r\nHost: $host\r\nUser-Agent: " . USER_AGENT
-        . "\r\nAccept: $accept\r\nConnection: close\r\n\r\n");
+    stream_set_timeout($sock, 90);
+    fwrite($sock, "GET $pathAndQuery HTTP/1.0\r\nHost: " . API_HOST . "\r\nUser-Agent: " . USER_AGENT
+        . "\r\nAccept: application/json\r\nConnection: close\r\n\r\n");
     $raw = stream_get_contents($sock);
     $meta = stream_get_meta_data($sock);
     fclose($sock);
     if ($raw === false || $meta['timed_out']) {
-        throw new RuntimeException("tempo esgotado esperando $host");
+        throw new RuntimeException('tempo esgotado esperando a API');
     }
     [$head, $body] = array_pad(explode("\r\n\r\n", $raw, 2), 2, '');
     if (!preg_match('#^HTTP/\S+\s+(\d+)#', $head, $m) || $m[1] !== '200') {
-        throw new RuntimeException("$host respondeu " . strtok($head, "\r\n"));
+        throw new RuntimeException('a API respondeu ' . strtok($head, "\r\n"));
     }
-    return $body;
-}
-
-function api_get(string $pathAndQuery): array
-{
-    return json_decode(https_get(API_HOST, $pathAndQuery, 'application/json'), true, 512, JSON_THROW_ON_ERROR);
+    return json_decode($body, true, 512, JSON_THROW_ON_ERROR);
 }
 
 function fetch_all(): array
@@ -180,15 +157,13 @@ function distinct_ordered(array $values): array
 
 function build_catalog(): array
 {
-    // Guarda também as que a API dá como encerradas há até JANELA_DIAS dias:
-    // podem ter sido prorrogadas (veja verify_details).
-    $limit = date('Y-m-d', strtotime('-' . JANELA_DIAS . ' days'));
+    $today = date('Y-m-d');
     $activities = [];
     foreach (fetch_all() as $item) {
         $start = parse_date($item['DataInicio'] ?? null);
         $end = parse_date($item['DataFim'] ?? null);
-        if ($start === null || $end === null || $end < $limit) {
-            continue; // sem período completo, ou encerrada há muito tempo
+        if ($start === null || $end === null || $end < $today) {
+            continue; // sem período completo, ou já terminou
         }
         $activities[] = [
             'code' => (string) ($item['CodAcaoExtensao'] ?? ''),
@@ -201,7 +176,6 @@ function build_catalog(): array
         ];
     }
     return [
-        'version' => CACHE_VERSION,
         'generated_at' => time(),
         'activities' => $activities,
     ];
@@ -224,7 +198,7 @@ function read_cache(): ?array
         return null;
     }
     $c = json_decode((string) file_get_contents(CACHE_FILE), true);
-    return is_array($c) && isset($c['activities']) && ($c['version'] ?? 1) === CACHE_VERSION ? $c : null;
+    return is_array($c) && isset($c['activities']) ? $c : null;
 }
 
 /** Catálogo atual: do cache, renovado se tiver mais de 7 dias. */
@@ -266,118 +240,11 @@ function load_catalog(): array
     }
 }
 
-/**
- * Ações ainda não terminadas hoje (o cache pode ter até 7 dias), com o período
- * conferido na PROREXT no lugar do da API, quando houver.
- */
-function current_activities(array $catalog, array $details): array
+/** Ações ainda não terminadas hoje (o cache pode ter até 7 dias). */
+function current_activities(array $catalog): array
 {
     $today = date('Y-m-d');
-    $out = [];
-    foreach ($catalog['activities'] as $a) {
-        $d = $details[$a['code']] ?? null;
-        if (isset($d['start'], $d['end'])) {
-            $a['start'] = $d['start'];
-            $a['end'] = $d['end'];
-        }
-        if ($a['end'] >= $today) {
-            $out[] = $a;
-        }
-    }
-    return $out;
-}
-
-/* ---------- conferência na PROREXT ---------- */
-
-function read_details(): array
-{
-    if (!is_file(DETAILS_FILE)) {
-        return [];
-    }
-    $d = json_decode((string) file_get_contents(DETAILS_FILE), true);
-    return is_array($d) ? $d : [];
-}
-
-function save_details(array $details): void
-{
-    $tmp = DETAILS_FILE . '.' . getmypid() . '.tmp';
-    file_put_contents($tmp, json_encode($details, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
-    chmod($tmp, 0644);
-    rename($tmp, DETAILS_FILE);
-}
-
-/** Período de realização na página de detalhe da PROREXT ("01/05/2026 a 28/04/2028"). */
-function parse_detail_period(string $html): ?array
-{
-    // a página é ISO-8859-1 e põe &nbsp; antes da data: "<td>&nbsp;01/05/2026 a 28/04/2028</td>"
-    $text = str_replace(['&nbsp;', '&#160;', "\xC2\xA0", "\xA0"], ' ', strip_tags($html));
-    $text = preg_replace('/\s+/', ' ', $text);
-    if (!preg_match('#Realiza\S*\s*:?\s*(\d\d)/(\d\d)/(\d{4})\s*a\s*(\d\d)/(\d\d)/(\d{4})#', $text, $m)) {
-        return null;
-    }
-    $start = "$m[3]-$m[2]-$m[1]";
-    $end = "$m[6]-$m[5]-$m[4]";
-    return parse_date($start) && parse_date($end) ? ['start' => $start, 'end' => $end] : null;
-}
-
-/** Ações que a API dá como encerradas e que precisam ser (re)conferidas. */
-function pending_details(array $catalog, array $details): array
-{
-    $today = date('Y-m-d');
-    $pending = [];
-    foreach ($catalog['activities'] as $a) {
-        $d = $details[$a['code']] ?? [];
-        // sem período reconhecido na página: tenta de novo no dia seguinte
-        $interval = isset($d['end']) ? REFRESH_SECONDS : 24 * 3600;
-        if ($a['end'] < $today && time() - (int) ($d['checked_at'] ?? 0) >= $interval) {
-            $pending[] = $a['code'];
-        }
-    }
-    return $pending;
-}
-
-/**
- * Confere um lote de ações na PROREXT, até DETAILS_BUDGET_SECONDS. Feita para
- * rodar depois de a página ser entregue; só um processo por vez.
- */
-function verify_details(array $catalog): void
-{
-    $lock = fopen(DETAILS_LOCK, 'c');
-    if (!flock($lock, LOCK_EX | LOCK_NB)) {
-        fclose($lock);
-        return;
-    }
-    try {
-        set_time_limit(DETAILS_BUDGET_SECONDS + 25);
-        $details = read_details();
-        $deadline = microtime(true) + DETAILS_BUDGET_SECONDS;
-        $done = 0;
-        foreach (pending_details($catalog, $details) as $code) {
-            if (microtime(true) > $deadline) {
-                break;
-            }
-            try {
-                $period = parse_detail_period(
-                    https_get(PROREXT_HOST, PROREXT_DETAIL_PATH . rawurlencode($code), 'text/html', 30)
-                );
-                // sem período na página: fica a data da API, e reconfere na próxima semana
-                $details[$code] = ($period ?? []) + ['checked_at' => time()];
-            } catch (Throwable $e) {
-                error_log("catalogo-extensao: falha ao conferir $code: " . $e->getMessage());
-                break; // PROREXT fora do ar: tenta de novo numa próxima visita
-            }
-            if (++$done % 50 === 0) {
-                save_details($details);
-            }
-            usleep(DETAILS_PAUSE_US);
-        }
-        if ($done > 0) {
-            save_details($details);
-        }
-    } finally {
-        flock($lock, LOCK_UN);
-        fclose($lock);
-    }
+    return array_values(array_filter($catalog['activities'], fn ($a) => $a['end'] >= $today));
 }
 
 /* ---------- busca ---------- */
